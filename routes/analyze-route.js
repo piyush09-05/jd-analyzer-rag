@@ -2,6 +2,8 @@ import express from "express";
 import multer from "multer";
 import { extractText } from "unpdf";
 import { analyzeResume } from "../services/llm-service.js";
+import { setCache, getCache } from "./../utils/redis-util.js";
+import crypto from "crypto";
 
 const analyzeRoute = express.Router();
 
@@ -23,9 +25,20 @@ analyzeRoute.post("/", upload.single("resume"), async (req, res) => {
         if (!resumeText || resumeText.trim().length === 0) {
             return res.status(400).json({ error: "Could not extract text from PDF" });
         }
+        const cacheKey = crypto
+            .createHash("sha256")
+            .update(resumeText + jd)
+            .digest("hex");
 
-        // call LLM service
+
+        const cached = await getCache(cacheKey);
+        if (cached) {
+            return res.status(200).json({ success: true, source: "cache", data: cached });
+        }
+
         const analysis = await analyzeResume(resumeText, jd);
+
+        await setCache(cacheKey, analysis);
 
         return res.status(200).json({ success: true, data: analysis });
 
